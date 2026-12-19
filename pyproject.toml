@@ -1,0 +1,67 @@
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "paymos_payments"
+version = "1.0.0"
+description = "Official Frappe & ERPNext v15/v16 app for Paymos Crypto Payments — accept 4 stablecoins (USDT, USDC, USD1, DAI) and gold-backed XAUT with zero extra runtime dependencies."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Paymos Labs", email = "support@paymos.io" },
+]
+maintainers = [
+    { name = "Alex Volkov", email = "alex@paymos.io" },
+]
+keywords = [
+    "frappe",
+    "erpnext",
+    "paymos",
+    "crypto-payments",
+    "stablecoins",
+    "usdt",
+    "usdc",
+    "xaut",
+    "webhooks",
+    "rfc9457",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Framework :: Frappe",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Office/Business :: Financial",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://paymos.io"
+Documentation = "https://paymos.io/docs/overview"
+"Privacy Policy" = "https://paymos.io/privacy"
+Pricing = "https://paymos.io/pricing"
+Repository = "https://github.com/Paymos-labs/frappe-paymos"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=15.0.0,<17.0.0"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]

@@ -1,0 +1,163 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-01-01 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "project_id",
+  "require_project_id_match",
+  "column_break_general",
+  "default_currency",
+  "default_network",
+  "customer_fee_percent",
+  "credentials_section",
+  "api_key",
+  "api_secret",
+  "column_break_credentials",
+  "payout_api_key",
+  "payout_api_secret",
+  "webhook_section",
+  "webhook_secret",
+  "previous_webhook_secret",
+  "column_break_webhook",
+  "webhook_tolerance_seconds",
+  "request_timeout_seconds"
+ ],
+ "fields": [
+  {
+   "default": "0",
+   "description": "Enable Paymos crypto invoicing and webhook processing against https://api.paymos.io.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled"
+  },
+  {
+   "description": "Paymos project identifier (prj_*). Used for invoice creation and webhook project isolation.",
+   "fieldname": "project_id",
+   "fieldtype": "Data",
+   "label": "Paymos Project ID"
+  },
+  {
+   "default": "1",
+   "description": "Reject signed webhooks whose project_id does not match the configured Paymos Project ID.",
+   "fieldname": "require_project_id_match",
+   "fieldtype": "Check",
+   "label": "Enforce Webhook Project Isolation"
+  },
+  {
+   "fieldname": "column_break_general",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "USD",
+   "description": "Default invoice currency (45 ISO 4217 fiat currencies, 4 stablecoins USDT/USDC/USD1/DAI, or gold-backed XAUT).",
+   "fieldname": "default_currency",
+   "fieldtype": "Select",
+   "label": "Default Invoice Currency",
+   "options": "USDT\nUSDC\nUSD1\nDAI\nXAUT\nUSD\nEUR\nGBP\nCHF\nCAD\nAUD\nNZD\nJPY\nPLN\nCZK\nDKK\nSEK\nNOK\nHUF\nRUB\nUAH\nGEL\nCNY\nHKD\nKRW\nINR\nIDR\nMYR\nPHP\nTHB\nVND\nPKR\nSGD\nBRL\nMXN\nARS\nCLP\nTRY\nAED\nILS\nNGN\nZAR\nBDT\nBHD\nBMD\nKWD\nLKR\nMMK\nSAR\nTWD"
+  },
+  {
+   "description": "Optional default deposit network across Paymos's 13 supported mainnet deposit networks.",
+   "fieldname": "default_network",
+   "fieldtype": "Select",
+   "label": "Default Deposit Network (Optional)",
+   "options": "\nTRC20\nERC20\nBEP20\nPOLYGON\nARBITRUM\nOPTIMISM\nBASE\nTON\nAVAX\nSOL\nNEAR\nSUI\nPLASMA"
+  },
+  {
+   "default": "0",
+   "description": "Percentage (0-100) of Paymos's 1.0% standard incoming processing fee passed through to the payer.",
+   "fieldname": "customer_fee_percent",
+   "fieldtype": "Int",
+   "label": "Customer Fee Pass-Through (%)"
+  },
+  {
+   "fieldname": "credentials_section",
+   "fieldtype": "Section Break",
+   "label": "API Credentials (https://api.paymos.io)"
+  },
+  {
+   "description": "Paymos Payment API key (pk_test_* for Sandbox or pk_live_* for Production on https://api.paymos.io).",
+   "fieldname": "api_key",
+   "fieldtype": "Data",
+   "label": "Payment API Key"
+  },
+  {
+   "description": "Encrypted Paymos Payment API secret (sk_test_* or sk_live_*). Stored in Frappe encrypted __Auth and read exclusively via get_password().",
+   "fieldname": "api_secret",
+   "fieldtype": "Password",
+   "label": "Payment API Secret"
+  },
+  {
+   "fieldname": "column_break_credentials",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Optional Paymos Payout API key (rk_test_* or rk_live_*) for GET /v1/balances and withdrawals.",
+   "fieldname": "payout_api_key",
+   "fieldtype": "Data",
+   "label": "Payout API Key (Optional)"
+  },
+  {
+   "description": "Encrypted Paymos Payout API secret (sk_test_* or sk_live_*). Read exclusively via get_password().",
+   "fieldname": "payout_api_secret",
+   "fieldtype": "Password",
+   "label": "Payout API Secret (Optional)"
+  },
+  {
+   "fieldname": "webhook_section",
+   "fieldtype": "Section Break",
+   "label": "Webhook Verification & Transport"
+  },
+  {
+   "description": "Encrypted primary webhook signing secret (whsec_*) for verifying X-Webhook-Signature.",
+   "fieldname": "webhook_secret",
+   "fieldtype": "Password",
+   "label": "Primary Webhook Secret"
+  },
+  {
+   "description": "Optional encrypted previous webhook signing secret (whsec_*) for zero-downtime key rotation.",
+   "fieldname": "previous_webhook_secret",
+   "fieldtype": "Password",
+   "label": "Previous Webhook Secret (Rotation)"
+  },
+  {
+   "fieldname": "column_break_webhook",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "300",
+   "description": "Maximum allowed webhook timestamp skew in seconds (0-86400; default 300).",
+   "fieldname": "webhook_tolerance_seconds",
+   "fieldtype": "Int",
+   "label": "Webhook Replay Tolerance (Seconds)"
+  },
+  {
+   "default": "20",
+   "description": "HTTPS request timeout against https://api.paymos.io in seconds (0.1-120).",
+   "fieldname": "request_timeout_seconds",
+   "fieldtype": "Float",
+   "label": "API Request Timeout (Seconds)"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-01-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Paymos Payments",
+ "name": "Paymos Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

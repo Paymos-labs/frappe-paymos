@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to `paymos_payments` (Frappe / ERPNext) are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-19
+
+### Added
+- Initial production release of `paymos_payments` for Frappe Framework & ERPNext v15/v16 using PEP 621 / `flit_core` packaging with zero third-party runtime dependencies.
+- Pure-Python 3.10+ Paymos Merchant API v1 core (`paymos_payments.paymos`: `catalog`, `redact`, `problem`, `signer`, `client`, `webhook`) passing all 20/20 canonical conformance vectors (`contract.json`).
+- `Paymos Settings` Single DocType (`System Manager` only) with Frappe encrypted `Password` fields (`api_secret`, `payout_api_secret`, `webhook_secret`, `previous_webhook_secret`) read exclusively via `get_password()`.
+- `Paymos Webhook Event` deduplication DocType (`autoname = "field:event_id"`) with atomic claim and rollback/release on downstream hook errors.
+- Public fail-closed `POST /api/method/paymos_payments.api.handle_webhook` endpoint with exact raw-byte reading (`1 MiB` cap), dual-secret `X-Webhook-Signature` rotation, `paymos_webhook_received` Frappe hook emission, and strict RFC 9457 `ProblemDetails` responses.
+- `System Manager`-restricted whitelisted helpers: `test_connection`, `create_payment_invoice`, `get_payment_invoice`, `cancel_payment_invoice`, `confirm_invoice_payment`, `get_merchant_balances`, and `cancel_payout_withdrawal`.

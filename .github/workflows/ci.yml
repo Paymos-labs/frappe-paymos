@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install build, lint, and test tooling
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest ruff flit_core build werkzeug tomli
+
+      - name: Lint with ruff
+        run: ruff check .
+
+      - name: Run pytest suite (warnings as errors)
+        run: python -B -m pytest -W error -v
+
+      - name: Validate Frappe DocType JSON schemas and app manifest
+        run: |
+          python -B -c "
+          import json, pathlib
+          root = pathlib.Path('.')
+          modules = [line.strip() for line in (root / 'paymos_payments' / 'modules.txt').read_text('utf-8').splitlines() if line.strip()]
+          assert modules == ['Paymos Payments'], modules
+          for rel in (
+              'paymos_payments/paymos_payments/doctype/paymos_settings/paymos_settings.json',
+              'paymos_payments/paymos_payments/doctype/paymos_webhook_event/paymos_webhook_event.json',
+          ):
+              schema = json.loads((root / rel).read_text('utf-8'))
+              assert schema['doctype'] == 'DocType'
+              assert schema['module'] == 'Paymos Payments'
+              fieldnames = [f['fieldname'] for f in schema['fields']]
+              assert schema['field_order'] == fieldnames, (rel, schema['field_order'], fieldnames)
+              roles = {p['role'] for p in schema['permissions']}
+              assert roles == {'System Manager'}, (rel, roles)
+          print('Frappe DocType JSON schemas verified cleanly.')
+          "
+
+      - name: Build flit_core wheel and inspect metadata
+        run: |
+          python -B -m build --wheel
+          python -B -c "
+          import pathlib, zipfile
+          wheels = list(pathlib.Path('dist').glob('*.whl'))
+          assert len(wheels) == 1, f'Expected 1 wheel, got {wheels}'
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = set(zf.namelist())
+              meta_files = [n for n in names if n.endswith('.dist-info/METADATA')]
+              assert len(meta_files) == 1
+              meta_text = zf.read(meta_files[0]).decode('utf-8')
+              assert 'Name: paymos_payments' in meta_text, meta_text
+              assert 'Version: 1.0.0' in meta_text, meta_text
+              assert 'Requires-Dist:' not in meta_text, f'Unexpected runtime deps: {meta_text}'
+              for required in (
+                  'paymos_payments/__init__.py',
+                  'paymos_payments/hooks.py',
+                  'paymos_payments/modules.txt',
+                  'paymos_payments/api.py',
+                  'paymos_payments/paymos/catalog.py',
+                  'paymos_payments/paymos/signer.py',
+                  'paymos_payments/paymos/client.py',
+                  'paymos_payments/paymos/webhook.py',
+                  'paymos_payments/paymos/problem.py',
+                  'paymos_payments/paymos/redact.py',
+                  'paymos_payments/paymos_payments/doctype/paymos_settings/paymos_settings.json',
+                  'paymos_payments/paymos_payments/doctype/paymos_webhook_event/paymos_webhook_event.json',
+              ):
+                  assert required in names, f'Missing {required} in wheel'
+          print('flit_core wheel contents and zero-dependency METADATA verified.')
+          "
+
+      - name: Smoke-test isolated pip install (--no-build-isolation --no-deps)
+        run: |
+          python -m venv /tmp/frappe-paymos-venv
+          /tmp/frappe-paymos-venv/bin/pip install --no-deps flit_core
+          /tmp/frappe-paymos-venv/bin/pip install --no-build-isolation --no-deps .
+          cd /tmp
+          /tmp/frappe-paymos-venv/bin/python -B -c "
+          import paymos_payments
+          from paymos_payments import hooks, api
+          assert paymos_payments.__version__ == '1.0.0'
+          assert hooks.app_name == 'paymos_payments'
+          assert hooks.app_license == 'MIT'
+          assert api.handle_webhook.allow_guest is True
+          assert api.test_connection.allow_guest is False
+          print('Isolated pip wheel install smoke check passed.')
+          "
