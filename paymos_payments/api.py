@@ -225,6 +225,20 @@ def _extract_webhook_secrets_from_settings(settings: Any) -> tuple[str, ...]:
     return tuple(secrets)
 
 
+def _resolve_expected_is_test_from_settings(settings: Any) -> Optional[bool]:
+    """Resolve ``expected_is_test`` from configured ``Paymos Settings.api_key`` prefix."""
+    if settings is None:
+        return None
+    api_key = getattr(settings, "api_key", None)
+    if isinstance(api_key, str):
+        stripped = api_key.strip()
+        if stripped.startswith("pk_live_"):
+            return False
+        if stripped.startswith("pk_test_"):
+            return True
+    return None
+
+
 def _build_client_from_settings(
     settings: Any,
     *,
@@ -382,6 +396,7 @@ def process_webhook_request(
     tolerance_seconds: int = DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
     expected_project_id: Optional[str] = None,
     require_project_id: bool = False,
+    expected_is_test: Optional[bool] = None,
     enabled: bool = True,
     store: Optional[EventDeduplicationStore] = None,
     on_event: Optional[Callable[[dict[str, Any]], None]] = None,
@@ -405,6 +420,7 @@ def process_webhook_request(
         tolerance_seconds=tolerance_seconds,
         expected_project_id=expected_project_id,
         require_project_id=require_project_id,
+        expected_is_test=expected_is_test,
         enabled=enabled,
         store=store if store is not None else _STANDALONE_DEDUPLICATOR,
         on_event=on_event,
@@ -455,10 +471,12 @@ def handle_webhook() -> Any:
         tolerance_seconds = DEFAULT_WEBHOOK_TOLERANCE_SECONDS
         expected_project_id: Optional[str] = None
         require_project_id = False
+        expected_is_test: Optional[bool] = None
         integration_enabled = False
         try:
             settings = _get_settings_doc(frappe)
             secrets = _extract_webhook_secrets_from_settings(settings)
+            expected_is_test = _resolve_expected_is_test_from_settings(settings)
             integration_enabled = bool(getattr(settings, "enabled", 0))
             tol_raw = getattr(
                 settings, "webhook_tolerance_seconds", DEFAULT_WEBHOOK_TOLERANCE_SECONDS
@@ -471,6 +489,7 @@ def handle_webhook() -> Any:
             require_project_id = bool(getattr(settings, "require_project_id_match", 0))
         except Exception:
             secrets = ()
+            expected_is_test = None
             integration_enabled = False
 
         # Use Frappe DB dedup store when Frappe DB/get_doc is available.
@@ -500,6 +519,7 @@ def handle_webhook() -> Any:
             tolerance_seconds=tolerance_seconds,
             expected_project_id=expected_project_id,
             require_project_id=require_project_id,
+            expected_is_test=expected_is_test,
             enabled=integration_enabled,
             store=store,
             on_event=_dispatch_hooks,

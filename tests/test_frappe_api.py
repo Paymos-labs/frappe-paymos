@@ -907,3 +907,145 @@ def test_l5_real_werkzeug_request_and_response(monkeypatch: pytest.MonkeyPatch) 
     assert err_resp.headers["Content-Type"] == PROBLEM_CONTENT_TYPE
     assert err_resp.headers["X-Content-Type-Options"] == "nosniff"
     assert err_resp.headers["Cache-Control"] == "no-store"
+
+
+def test_r9_a4_03_frappe_settings_and_api_cross_env_webhook_403(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. PaymosSettings.validate() rejects explicit whsec_live_/whsec_test_ conflicts with api_key env
+    with pytest.raises(PaymosConfigurationError):
+        _FakeSettingsDoc(
+            values={"api_key": "pk_live_prod"},
+            passwords={"api_secret": "sk_live_prod", "webhook_secret": "whsec_test_wrong"},
+        ).validate()
+
+    with pytest.raises(PaymosConfigurationError):
+        _FakeSettingsDoc(
+            values={"api_key": "pk_live_prod"},
+            passwords={
+                "api_secret": "sk_live_prod",
+                "webhook_secret": "whsec_live_ok",
+                "previous_webhook_secret": "whsec_test_wrong",
+            },
+        ).validate()
+
+    with pytest.raises(PaymosConfigurationError):
+        _FakeSettingsDoc(
+            values={"api_key": "pk_test_sb"},
+            passwords={"api_secret": "sk_test_sb", "webhook_secret": "whsec_live_wrong"},
+        ).validate()
+
+    with pytest.raises(PaymosConfigurationError):
+        _FakeSettingsDoc(
+            values={},
+            passwords={
+                "webhook_secret": "whsec_live_one",
+                "previous_webhook_secret": "whsec_test_two",
+            },
+        ).validate()
+
+    # Matching prefixes and unprefixed whsec_* continue to pass validate()
+    _FakeSettingsDoc(
+        values={"api_key": "pk_live_prod"},
+        passwords={"api_secret": "sk_live_prod", "webhook_secret": "whsec_live_ok"},
+    ).validate()
+    _FakeSettingsDoc(
+        values={"api_key": "pk_live_prod"},
+        passwords={"api_secret": "sk_live_prod", "webhook_secret": "whsec_legacy_unprefixed"},
+    ).validate()
+
+    # 2. handle_webhook() blocks Sandbox event on Production api_key BEFORE dedup/hooks (403)
+    ts = int(time.time())
+    live_secret = "whsec_live_frappe_api"
+    sb_raw = json.dumps(
+        {
+            "event_id": "evt_sb_blocked_1",
+            "event_type": "invoice.paid",
+            "version": 1,
+            "occurred_at": ts,
+            "data": {"invoice_id": "inv_sb_1", "project_id": "prj_frappe_1", "is_test": True},
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+    sb_sig = build_webhook_signature_header(live_secret, ts, sb_raw)
+
+    live_settings = _FakeSettingsDoc(
+        values={"enabled": 1, "api_key": "pk_live_prod", "project_id": "prj_frappe_1"},
+        passwords={"webhook_secret": live_secret},
+    )
+    fired: list[dict[str, Any]] = []
+    fake = _FakeFrappe(
+        settings=live_settings,
+        request=_FakeRequest(
+            method="POST",
+            headers=_FakeHeaders(
+                [("Content-Type", "application/json"), ("X-Webhook-Signature", sb_sig)]
+            ),
+            raw_body=sb_raw,
+        ),
+        hooks={"paymos_webhook_received": ["erp.on_wh"]},
+        hook_callables={"erp.on_wh": fired.append},
+    )
+    monkeypatch.setattr(paymos_api, "frappe", fake)
+    resp_cross = paymos_api.handle_webhook()
+    assert resp_cross.status_code == 403
+    assert resp_cross.headers["Content-Type"] == PROBLEM_CONTENT_TYPE
+    assert resp_cross.get_json()["code"] == "environment_mismatch"
+    assert fake.db.rows == {}
+    assert fired == []
+
+    # 3. Legacy DB row with conflicting api_key=pk_live_ + webhook_secret=whsec_test_ -> 403
+    live_raw = json.dumps(
+        {
+            "event_id": "evt_live_conflict_1",
+            "event_type": "invoice.paid",
+            "version": 1,
+            "occurred_at": ts,
+            "data": {"invoice_id": "inv_live_1", "project_id": "prj_frappe_1", "is_test": False},
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+    conflict_secret = "whsec_test_legacy_conflict"
+    conflict_sig = build_webhook_signature_header(conflict_secret, ts, live_raw)
+    conflict_settings = _FakeSettingsDoc(
+        values={"enabled": 1, "api_key": "pk_live_prod", "project_id": "prj_frappe_1"},
+        passwords={"webhook_secret": conflict_secret},
+    )
+    fake_conflict = _FakeFrappe(
+        settings=conflict_settings,
+        request=_FakeRequest(
+            method="POST",
+            headers=_FakeHeaders(
+                [("Content-Type", "application/json"), ("X-Webhook-Signature", conflict_sig)]
+            ),
+            raw_body=live_raw,
+        ),
+        hooks={"paymos_webhook_received": ["erp.on_wh"]},
+        hook_callables={"erp.on_wh": fired.append},
+    )
+    monkeypatch.setattr(paymos_api, "frappe", fake_conflict)
+    resp_conflict = paymos_api.handle_webhook()
+    assert resp_conflict.status_code == 403
+    assert resp_conflict.get_json()["code"] == "environment_mismatch"
+    assert fake_conflict.db.rows == {}
+    assert fired == []
+
+    # 4. Matching Live event with pk_live_ + whsec_live_ + is_test=False succeeds -> 200
+    live_sig = build_webhook_signature_header(live_secret, ts, live_raw)
+    fake_ok = _FakeFrappe(
+        settings=live_settings,
+        request=_FakeRequest(
+            method="POST",
+            headers=_FakeHeaders(
+                [("Content-Type", "application/json"), ("X-Webhook-Signature", live_sig)]
+            ),
+            raw_body=live_raw,
+        ),
+        hooks={"paymos_webhook_received": ["erp.on_wh"]},
+        hook_callables={"erp.on_wh": fired.append},
+    )
+    monkeypatch.setattr(paymos_api, "frappe", fake_ok)
+    resp_ok = paymos_api.handle_webhook()
+    assert resp_ok.status_code == 200
+    assert resp_ok.get_json()["status"] == "accepted"
+    assert len(fired) == 1

@@ -158,6 +158,52 @@ def _validate_single_secret(secret: object) -> Optional[bytes]:
     return _encode_utf8_or_none(secret)
 
 
+def classify_webhook_secret_environment(secret: object) -> Optional[str]:
+    """Return ``'live'`` or ``'test'`` for explicitly prefixed ``whsec_live_``/``whsec_test_`` secrets."""
+    if not isinstance(secret, str):
+        return None
+    lower = secret.strip().lower()
+    if lower.startswith("whsec_live_"):
+        return "live"
+    if lower.startswith("whsec_test_"):
+        return "test"
+    return None
+
+
+def _resolve_webhook_environment_parity(
+    secrets: Optional[SecretInput],
+    expected_is_test: Optional[bool],
+) -> tuple[Optional[bool], bool]:
+    """Resolve effective ``expected_is_test`` and detect explicit ``whsec_*`` environment conflicts."""
+    if expected_is_test is not None and type(expected_is_test) is not bool:
+        return None, True
+
+    candidates: list[object]
+    if isinstance(secrets, str):
+        candidates = [secrets]
+    elif isinstance(secrets, Sequence) and not isinstance(secrets, (bytes, bytearray, memoryview)):
+        candidates = list(secrets)
+    else:
+        candidates = []
+
+    explicit_envs: set[str] = set()
+    for item in candidates:
+        env = classify_webhook_secret_environment(item)
+        if env is not None:
+            explicit_envs.add(env)
+
+    if len(explicit_envs) > 1:
+        return None, True
+
+    if len(explicit_envs) == 1:
+        secret_is_test = next(iter(explicit_envs)) == "test"
+        if expected_is_test is not None and secret_is_test is not expected_is_test:
+            return None, True
+        return secret_is_test, False
+
+    return expected_is_test, False
+
+
 def _normalize_secrets(secret: Optional[SecretInput]) -> Optional[list[bytes]]:
     """Normalize a single secret or sequence of rotated secrets into deduplicated UTF-8 bytes."""
     if secret is None:
@@ -887,6 +933,7 @@ class WebhookProcessor:
         tolerance_seconds: int = DEFAULT_WEBHOOK_TOLERANCE_SECONDS,
         expected_project_id: Optional[str] = None,
         require_project_id: bool = False,
+        expected_is_test: Optional[bool] = None,
         enabled: bool = True,
         store: Optional[EventDeduplicationStore] = None,
         on_event: Optional[Callable[[dict[str, Any]], None]] = None,
@@ -942,6 +989,29 @@ class WebhookProcessor:
                 "integration_disabled",
                 "Paymos Crypto Payments is disabled.",
                 title="Service Unavailable",
+            ).to_http_response()
+
+        # Fail-closed environment parity check (whsec_live_/whsec_test_ prefix + strict
+        # boolean data.is_test) strictly BEFORE claiming event_id dedup or firing hooks.
+        resolved_expected_is_test, env_conflict = _resolve_webhook_environment_parity(
+            secrets, expected_is_test
+        )
+        data_obj = event.get("data")
+        raw_is_test = data_obj.get("is_test") if isinstance(data_obj, dict) else None
+        if (
+            env_conflict
+            or type(raw_is_test) is not bool
+            or (
+                resolved_expected_is_test is not None
+                and raw_is_test is not resolved_expected_is_test
+            )
+        ):
+            logger.warning("Paymos webhook rejected: environment mismatch.")
+            return build_problem_details(
+                403,
+                "environment_mismatch",
+                "Webhook environment does not match the configured Paymos environment.",
+                title="Forbidden",
             ).to_http_response()
 
         event_id = str(event["event_id"])

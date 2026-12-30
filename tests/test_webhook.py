@@ -388,7 +388,12 @@ def test_h5_project_isolation_allows_merchant_withdrawals_but_guards_scoped_and_
             "event_type": "withdrawal.completed",
             "version": 1,
             "occurred_at": 1700000000,
-            "data": {"withdrawal_id": "wdr_1", "status": "completed", "amount": "10.00"},
+            "data": {
+                "withdrawal_id": "wdr_1",
+                "status": "completed",
+                "amount": "10.00",
+                "is_test": True,
+            },
         }
     )
     assert st_wdr == 200
@@ -400,7 +405,12 @@ def test_h5_project_isolation_allows_merchant_withdrawals_but_guards_scoped_and_
             "event_type": "withdrawal.completed",
             "version": 1,
             "occurred_at": 1700000000,
-            "data": {"withdrawal_id": "wdr_2", "type": "refund", "invoice_id": "inv_1"},
+            "data": {
+                "withdrawal_id": "wdr_2",
+                "type": "refund",
+                "invoice_id": "inv_1",
+                "is_test": True,
+            },
         }
     )
     assert st_ref_missing == 403
@@ -412,7 +422,7 @@ def test_h5_project_isolation_allows_merchant_withdrawals_but_guards_scoped_and_
             "event_type": "invoice.paid",
             "version": 1,
             "occurred_at": 1700000000,
-            "data": {"invoice_id": "inv_1", "status": "paid"},
+            "data": {"invoice_id": "inv_1", "status": "paid", "is_test": True},
         }
     )
     assert st_inv_missing == 403
@@ -424,7 +434,7 @@ def test_h5_project_isolation_allows_merchant_withdrawals_but_guards_scoped_and_
             "event_type": "withdrawal.completed",
             "version": 1,
             "occurred_at": 1700000000,
-            "data": {"withdrawal_id": "wdr_3", "project_id": "prj_other"},
+            "data": {"withdrawal_id": "wdr_3", "project_id": "prj_other", "is_test": True},
         }
     )
     assert st_wdr_wrong == 403
@@ -480,3 +490,146 @@ def test_m3_event_id_and_event_type_reject_whitespace_and_controls_and_c3_disabl
     assert json.loads(err_body)["code"] == "integration_disabled"
     assert fired == []
     assert not processor.store.contains("evt_disabled_1")
+
+
+def test_r9_a4_03_webhook_environment_parity_and_strict_bool_before_dedup() -> None:
+    dedup = EventDeduplicator(max_entries=100)
+    processor = WebhookProcessor(store=dedup, clock=lambda: 1700000000)
+    live_secret = "whsec_live_frappe_1"
+    test_secret = "whsec_test_frappe_1"
+    unprefixed_secret = "whsec_unprefixed_frappe"
+    fired: list[str] = []
+
+    def _deliver(
+        data: dict[str, Any],
+        *,
+        event_id: str,
+        secrets: Any,
+        sign_with: str,
+        expected_is_test: bool | None = None,
+    ) -> tuple[str, int, dict[str, str]]:
+        raw = json.dumps(
+            {
+                "event_id": event_id,
+                "event_type": "invoice.paid",
+                "version": 1,
+                "occurred_at": 1700000000,
+                "data": data,
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+        sig = build_webhook_signature_header(sign_with, 1700000000, raw)
+        return processor.process_http_request(
+            method="POST",
+            headers={"Content-Type": "application/json", "X-Webhook-Signature": sig},
+            raw_body=raw,
+            secrets=secrets,
+            expected_is_test=expected_is_test,
+            on_event=lambda ev: fired.append(ev["event_id"]),
+        )
+
+    # 1. Sandbox event against Live expected_is_test=False -> 403 environment_mismatch before dedup
+    body, st, hdrs = _deliver(
+        {"invoice_id": "inv_sb", "status": "paid", "is_test": True},
+        event_id="evt_sb_in_live",
+        secrets=live_secret,
+        sign_with=live_secret,
+        expected_is_test=False,
+    )
+    assert st == 403
+    assert hdrs["Content-Type"] == PROBLEM_CONTENT_TYPE
+    assert json.loads(body)["code"] == "environment_mismatch"
+    assert not dedup.contains("evt_sb_in_live")
+    assert fired == []
+
+    # 2. Live event against Sandbox expected_is_test=True -> 403 environment_mismatch before dedup
+    body, st, _ = _deliver(
+        {"invoice_id": "inv_live", "status": "paid", "is_test": False},
+        event_id="evt_live_in_sb",
+        secrets=test_secret,
+        sign_with=test_secret,
+        expected_is_test=True,
+    )
+    assert st == 403
+    assert json.loads(body)["code"] == "environment_mismatch"
+    assert not dedup.contains("evt_live_in_sb")
+
+    # 3. Secret prefix conflict with expected_is_test or across rotation secrets -> 403 before dedup
+    body, st, _ = _deliver(
+        {"invoice_id": "inv_c1", "status": "paid", "is_test": False},
+        event_id="evt_prefix_conflict_1",
+        secrets=test_secret,
+        sign_with=test_secret,
+        expected_is_test=False,
+    )
+    assert st == 403
+    assert json.loads(body)["code"] == "environment_mismatch"
+    assert not dedup.contains("evt_prefix_conflict_1")
+
+    body, st, _ = _deliver(
+        {"invoice_id": "inv_c2", "status": "paid", "is_test": False},
+        event_id="evt_prefix_conflict_2",
+        secrets=(live_secret, test_secret),
+        sign_with=live_secret,
+        expected_is_test=None,
+    )
+    assert st == 403
+    assert json.loads(body)["code"] == "environment_mismatch"
+    assert not dedup.contains("evt_prefix_conflict_2")
+
+    # 4. Inferred from whsec_live_/whsec_test_ when expected_is_test is omitted
+    body, st, _ = _deliver(
+        {"invoice_id": "inv_inf_live", "status": "paid", "is_test": True},
+        event_id="evt_inf_live_mismatch",
+        secrets=live_secret,
+        sign_with=live_secret,
+        expected_is_test=None,
+    )
+    assert st == 403
+    assert json.loads(body)["code"] == "environment_mismatch"
+    assert not dedup.contains("evt_inf_live_mismatch")
+
+    # 5. Missing or non-boolean data.is_test -> 403 environment_mismatch before dedup
+    for idx, bad_data in enumerate(
+        (
+            {"invoice_id": "inv_missing"},
+            {"invoice_id": "inv_str_f", "is_test": "false"},
+            {"invoice_id": "inv_int_0", "is_test": 0},
+            {"invoice_id": "inv_int_1", "is_test": 1},
+            {"invoice_id": "inv_none", "is_test": None},
+        )
+    ):
+        ev_id = f"evt_nonbool_{idx}"
+        body, st, _ = _deliver(
+            bad_data,
+            event_id=ev_id,
+            secrets=unprefixed_secret,
+            sign_with=unprefixed_secret,
+            expected_is_test=None,
+        )
+        assert st == 403
+        assert json.loads(body)["code"] == "environment_mismatch"
+        assert not dedup.contains(ev_id)
+    assert fired == []
+
+    # 6. Matching Live and Sandbox environments succeed and claim dedup
+    _, st_ok_live, _ = _deliver(
+        {"invoice_id": "inv_ok_live", "status": "paid", "is_test": False},
+        event_id="evt_ok_live",
+        secrets=live_secret,
+        sign_with=live_secret,
+        expected_is_test=False,
+    )
+    assert st_ok_live == 200
+    assert dedup.contains("evt_ok_live")
+
+    _, st_ok_sb, _ = _deliver(
+        {"invoice_id": "inv_ok_sb", "status": "paid", "is_test": True},
+        event_id="evt_ok_sb",
+        secrets=test_secret,
+        sign_with=test_secret,
+        expected_is_test=True,
+    )
+    assert st_ok_sb == 200
+    assert dedup.contains("evt_ok_sb")
+    assert fired == ["evt_ok_live", "evt_ok_sb"]

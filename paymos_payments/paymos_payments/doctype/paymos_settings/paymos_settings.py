@@ -31,7 +31,10 @@ from paymos_payments.paymos.client import (
 )
 from paymos_payments.paymos.problem import PaymosConfigurationError
 from paymos_payments.paymos.redact import mask_api_key, redact_secrets
-from paymos_payments.paymos.webhook import _validate_single_secret
+from paymos_payments.paymos.webhook import (
+    _validate_single_secret,
+    classify_webhook_secret_environment,
+)
 
 try:
     import frappe  # type: ignore[import-not-found]
@@ -216,17 +219,33 @@ class PaymosSettings(_BaseDocument):
                     "matching the Payout API Key environment."
                 )
 
-        # Validate optional Webhook secrets (never API keys or API secrets).
+        # Validate optional Webhook secrets (never API keys or API secrets) and explicit env parity.
+        seen_wh_envs: set[str] = set()
         for field_label, field_name in (
             ("Primary Webhook Secret", "webhook_secret"),
             ("Previous Webhook Secret", "previous_webhook_secret"),
         ):
             wh_secret = _read_password_only(self, field_name)
-            if wh_secret and _validate_single_secret(wh_secret) is None:
+            if not wh_secret:
+                continue
+            if _validate_single_secret(wh_secret) is None:
                 _throw_validation_error(
                     f"{field_label} must be a valid Paymos webhook signing secret (whsec_*), "
                     "never an API key or API signing secret."
                 )
+            wh_env = classify_webhook_secret_environment(wh_secret)
+            if wh_env is not None:
+                if payment_env is not None and wh_env != payment_env:
+                    _throw_validation_error(
+                        f"{field_label} environment ({wh_env}) does not match "
+                        f"Payment API Key environment ({payment_env})."
+                    )
+                seen_wh_envs.add(wh_env)
+        if len(seen_wh_envs) > 1:
+            _throw_validation_error(
+                "Primary Webhook Secret and Previous Webhook Secret must belong to "
+                "the same Paymos environment."
+            )
 
     def get_timeout_seconds(self) -> float:
         raw = getattr(self, "request_timeout_seconds", DEFAULT_TIMEOUT_SECONDS)

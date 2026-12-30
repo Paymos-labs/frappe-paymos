@@ -8,7 +8,7 @@ standalone Python 3.10+ environments.
 
 from __future__ import annotations
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 from .paymos import (
     API_BASE_URL,
