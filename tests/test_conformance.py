@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from typing import Any
 
 import pytest
@@ -81,7 +82,7 @@ def test_canonical_paymos_inventory() -> None:
     assert API_BASE_URL == "https://api.paymos.io"
     assert CHECKOUT_BASE_URL == "https://checkout.paymos.io/invoice/"
     assert USER_AGENT.startswith(CONTRACT["user_agent_prefix"])
-    assert USER_AGENT == "paymos-frappe/1.0.0"
+    assert re.fullmatch(r"paymos-frappe/\d+\.\d+\.\d+", USER_AGENT)
     assert MAX_RESPONSE_BYTES == 4 * 1024 * 1024
     assert MAX_WEBHOOK_BODY_BYTES == 1 * 1024 * 1024
 

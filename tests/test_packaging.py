@@ -29,8 +29,8 @@ def test_pyproject_toml_pep621_flit_core_and_frappe_dependencies() -> None:
 
     project = data["project"]
     assert project["name"] == "paymos_payments"
-    assert project["version"] == "1.0.0"
-    assert __version__ == "1.0.0"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", project["version"])
+    assert __version__ == project["version"]
     assert project["license"] == {"text": "MIT"}
     assert project["requires-python"] == ">=3.10"
     assert project["dependencies"] == []
@@ -47,7 +47,7 @@ def test_pyproject_toml_pep621_flit_core_and_frappe_dependencies() -> None:
 
 def test_frappe_hooks_and_modules_txt() -> None:
     assert hooks.app_name == "paymos_payments"
-    assert hooks.app_version == "1.0.0"
+    assert hooks.app_version == __version__
     assert hooks.app_title == "Paymos Crypto Payments"
     assert hooks.app_publisher == "Paymos Labs"
     assert hooks.app_email == "support@paymos.io"
