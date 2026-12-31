@@ -97,9 +97,11 @@ jobs:
           /tmp/frappe-paymos-venv/bin/pip install --no-build-isolation --no-deps .
           cd /tmp
           /tmp/frappe-paymos-venv/bin/python -B -c "
+          import re
           import paymos_payments
           from paymos_payments import hooks, api
-          assert paymos_payments.__version__ == '1.0.0'
+          assert re.fullmatch(r'\d+\.\d+\.\d+', paymos_payments.__version__)
+          assert hooks.app_version == paymos_payments.__version__
           assert hooks.app_name == 'paymos_payments'
           assert hooks.app_license == 'MIT'
           assert api.handle_webhook.allow_guest is True

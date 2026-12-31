@@ -1,6 +1,6 @@
 {
   "source_repository": "Paymos-labs/paymos",
   "source_path": "plugins/frappe-paymos",
-  "source_commit": "dd57c3cf78963afde91fe46a98168706f343156c",
-  "version": "1.0.3"
+  "source_commit": "dad72a62a284afac49b2f406d2a9026cc15bc644",
+  "version": "1.0.4"
 }
