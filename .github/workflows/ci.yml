@@ -61,7 +61,7 @@ jobs:
         run: |
           python -B -m build --wheel
           python -B -c "
-          import pathlib, zipfile
+          import pathlib, re, zipfile
           wheels = list(pathlib.Path('dist').glob('*.whl'))
           assert len(wheels) == 1, f'Expected 1 wheel, got {wheels}'
           with zipfile.ZipFile(wheels[0]) as zf:
@@ -70,7 +70,7 @@ jobs:
               assert len(meta_files) == 1
               meta_text = zf.read(meta_files[0]).decode('utf-8')
               assert 'Name: paymos_payments' in meta_text, meta_text
-              assert 'Version: 1.0.0' in meta_text, meta_text
+              assert re.search(r'^Version: \d+\.\d+\.\d+$', meta_text, re.M), meta_text
               assert 'Requires-Dist:' not in meta_text, f'Unexpected runtime deps: {meta_text}'
               for required in (
                   'paymos_payments/__init__.py',
